@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kaizen IC/PC Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --ink: #1c2b24;
+    --paper: #f6f5f0;
+    --card: #ffffff;
+    --line: #d8d5c9;
+    --accent: #2f6f4f;
+    --accent-dark: #234f38;
+    --accent-soft: #e4efe7;
+    --amber: #b3781c;
+    --amber-soft: #f6e9d3;
+    --red: #a33b2c;
+    --red-soft: #f5e2de;
+    --blue: #2f5f8f;
+    --mono: 'JetBrains Mono', 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app-header {
+    background: var(--ink);
+    color: #f6f5f0;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .app-header .title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .app-header h1 {
+    font-size: 18px;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .app-header .tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #cfe4d6;
+  }
+  nav {
+    display: flex;
+    gap: 6px;
+  }
+  nav button {
+    background: transparent;
+    border: 1px solid #3a4b41;
+    color: #d8ded9;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+  nav button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  nav button:hover:not(.active) {
+    border-color: #6b8177;
+    color: #fff;
+  }
+  .wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 32px 20px 80px;
+  }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* ---- Forms ---- */
+  .form-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 28px 28px 8px;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  h2.page-title {
+    font-size: 24px;
+    margin: 0 0 4px;
+    letter-spacing: -0.01em;
+  }
+  p.page-sub {
+    color: #5b6b61;
+    font-size: 14px;
+    margin: 0 0 26px;
+  }
+  .field { margin-bottom: 20px; }
+  .field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: #33443a;
+  }
+  .field .hint { font-size: 12px; color: #8a9089; font-weight: 400; margin-left: 6px; }
+  input, select, textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 14.5px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fdfdfb;
+    color: var(--ink);
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(47,111,79,0.13);
+  }
+  textarea { resize: vertical; min-height: 66px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  @media (max-width: 560px) { .row2, .row3 { grid-template-columns: 1fr; } }
+  .divider { border: none; border-top: 1px dashed var(--line); margin: 26px 0 22px; }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 16px;
+    display: block;
+  }
+  button.submit-btn {
+    width: 100%;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    padding: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    margin: 6px 0 24px;
+    font-family: inherit;
+  }
+  button.submit-btn:hover { background: var(--accent-dark); }
+  button.submit-btn:disabled { background: #a9b3ac; cursor: not-allowed; }
+  .status-msg { text-align: center; font-size: 14px; margin-top: -10px; margin-bottom: 18px; min-height: 20px; }
+  .status-msg.ok { color: var(--accent-dark); }
+  .status-msg.err { color: var(--red); }
+  .req { color: var(--red); }
+
+  /* ---- Dashboard ---- */
+  .dash-controls {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 24px;
+  }
+  .dash-controls select, .dash-controls input {
+    width: auto;
+    min-width: 160px;
+  }
+  .dash-controls .search-box { flex: 1; min-width: 200px; }
+  .refresh-note {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #7c8a80;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: inline-block; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .kpi-card .num { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+  .kpi-card .lbl { font-size: 12px; color: #6b7a70; margin-top: 2px; }
+  .kpi-card.accent-green .num { color: var(--accent-dark); }
+  .kpi-card.accent-amber .num { color: var(--amber); }
+  .kpi-card.accent-red .num { color: var(--red); }
+  .kpi-card.accent-blue .num { color: var(--blue); }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+  }
+  .chart-card h3 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #5b6b61;
+    margin: 0 0 14px;
+    font-weight: 600;
+  }
+  .chart-card.wide { grid-column: 1 / -1; }
+  .chart-card canvas { max-height: 260px; }
+  @media (max-width: 720px) { .charts-grid { grid-template-columns: 1fr; } }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    font-size: 13.5px;
+  }
+  table.data-table th {
+    text-align: left;
+    background: #f0efe8;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #5b6b61;
+    border-bottom: 1px solid var(--line);
+  }
+  table.data-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #ece9df;
+    vertical-align: top;
+  }
+  table.data-table tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+  }
+  .badge.completed { background: var(--accent-soft); color: var(--accent-dark); }
+  .badge.rejected { background: var(--red-soft); color: var(--red); }
+  .badge.initiated, .badge.ongoing { background: var(--amber-soft); color: var(--amber); }
+  .badge.type-ic { background: #e2ecf5; color: var(--blue); }
+  .badge.type-pc { background: #f3e5f0; color: #8a3b7a; }
+  .table-wrap { overflow-x: auto; }
+  .empty-note { text-align: center; padding: 30px; color: #8a9089; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <div class="title">
+    <h1>Kaizen Tracker</h1>
+    <span class="tag">IC / PC Module</span>
+  </div>
+  <nav>
+    <button class="active" data-view="dashboard">Dashboard</button>
+    <button data-view="ic">New IC</button>
+    <button data-view="pc">New PC</button>
+  </nav>
+</div>
+
+<div class="wrap">
+
+  <!-- ================= DASHBOARD ================= -->
+  <div class="view active" id="view-dashboard">
+    <h2 class="page-title">Dashboard</h2>
+    <p class="page-sub">Live view of Improvement Cards and Problem Cards.</p>
+
+    <div class="dash-controls">
+      <select id="sbuFilter"><option value="">All SBUs</option></select>
+      <select id="deptFilter"><option value="">All departments</option></select>
+      <select id="typeFilter">
+        <option value="">All types</option>
+        <option value="ic">Improvement Cards</option>
+        <option value="pc">Problem Cards</option>
+      </select>
+      <select id="monthFilter"><option value="">All months</option></select>
+      <input type="text" id="searchBox" class="search-box" placeholder="Search card no, name, description…">
+      <span class="refresh-note"><span class="dot"></span> live</span>
+    </div>
+
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="charts-grid">
+      <div class="chart-card wide">
+        <h3>Cards by SBU (Business Unit)</h3>
+        <canvas id="sbuChart"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3>IC Status Breakdown</h3>
+        <canvas id="icDonut"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3>PC Status Breakdown</h3>
+        <canvas id="pcDonut"></canvas>
+      </div>
+      <div class="chart-card wide">
+        <h3>Cards Raised by Month</h3>
+        <canvas id="monthlyChart"></canvas>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table" id="dataTable">
+        <thead>
+          <tr>
+            <th>Type</th><th>SBU</th><th>Card No</th><th>Department</th><th>Raised By</th>
+            <th>Description</th><th>Created</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="dataTableBody"></tbody>
+      </table>
+      <div class="empty-note" id="emptyNote" style="display:none;">No matching cards found.</div>
+    </div>
+  </div>
+
+  <!-- ================= IC FORM ================= -->
+  <div class="view" id="view-ic">
+    <div class="form-card">
+      <h2 class="page-title">Improvement Card</h2>
+      <p class="page-sub">Log a new improvement idea. Fields marked <span class="req">*</span> are required.</p>
+
+      <form id="icForm">
+        <span class="section-label">Card details</span>
+        <div class="field">
+          <label>SBU / Company <span class="req">*</span></label>
+          <select name="sbu" required id="icSbuSelect"></select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>Card No <span class="req">*</span></label>
+            <input type="text" name="card_no" placeholder="e.g. ICO-135" required>
+          </div>
+          <div class="field">
+            <label>Department <span class="req">*</span></label>
+            <select name="department" required>
+              <option value="" disabled selected>Select…</option>
+              <option>OPEX</option>
+              <option>Maintenence</option>
+              <option>Production</option>
+              <option>Civil</option>
+              <option>Sustainability</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Idea Provider Name <span class="req">*</span></label>
+          <input type="text" name="idea_provider_name" placeholder="Full name" required>
+        </div>
+        <div class="field">
+          <label>Details of the Development <span class="req">*</span></label>
+          <textarea name="details" placeholder="Describe the improvement idea…" required></textarea>
+        </div>
+        <div class="field">
+          <label>Benefit of Development <span class="hint">optional</span></label>
+          <textarea name="benefit" placeholder="Expected time/cost/safety benefit…"></textarea>
+        </div>
+
+        <hr class="divider">
+        <span class="section-label">Timeline</span>
+        <div class="row3">
+          <div class="field"><label>Created Date</label><input type="date" name="created_date"></div>
+          <div class="field"><label>Start Date</label><input type="date" name="start_date"></div>
+          <div class="field"><label>Target Date</label><input type="date" name="target_date"></div>
+        </div>
+        <div class="field"><label>Completed Date</label><input type="date" name="completed_date"></div>
+
+        <hr class="divider">
+        <span class="section-label">Status &amp; sign-off</span>
+        <div class="row2">
+          <div class="field">
+            <label>Status <span class="req">*</span></label>
+            <select name="status" required>
+              <option value="" disabled selected>Select…</option>
+              <option>Initiated</option>
+              <option>Ongoing</option>
+              <option>Completed</option>
+              <option>Rejected</option>
+            </select>
+          </div>
+          <div class="field"><label>Responsibility</label><input type="text" name="responsibility" placeholder="Assigned to"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Verification Date</label><input type="date" name="verification_date"></div>
+          <div class="field"><label>Verification Result</label><input type="text" name="verification_result"></div>
+        </div>
+        <div class="field"><label>Remarks <span class="hint">optional</span></label><textarea name="remarks"></textarea></div>
+        <div class="field">
+          <label>Certificate Type</label>
+          <select name="certificate_type">
+            <option value="">None</option>
+            <option>First</option><option>Second</option><option>Third</option>
+          </select>
+        </div>
+
+        <button type="submit" class="submit-btn" id="icSubmitBtn">Submit Improvement Card</button>
+        <div class="status-msg" id="icStatus"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= PC FORM ================= -->
+  <div class="view" id="view-pc">
+    <div class="form-card">
+      <h2 class="page-title">Problem Card</h2>
+      <p class="page-sub">Log a new problem. Fields marked <span class="req">*</span> are required.</p>
+
+      <form id="pcForm">
+        <span class="section-label">Card details</span>
+        <div class="field">
+          <label>SBU / Company <span class="req">*</span></label>
+          <select name="sbu" required id="pcSbuSelect"></select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>Card No <span class="req">*</span></label>
+            <input type="text" name="card_no" placeholder="e.g. PC-77" required>
+          </div>
+          <div class="field">
+            <label>Department <span class="req">*</span></label>
+            <select name="department" required>
+              <option value="" disabled selected>Select…</option>
+              <option>OPEX</option>
+              <option>Maintenence</option>
+              <option>Production</option>
+              <option>Civil</option>
+              <option>Sustainability</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Problem Provider Name <span class="req">*</span></label>
+          <input type="text" name="problem_provider_name" placeholder="Full name" required>
+        </div>
+        <div class="field">
+          <label>Problem Description <span class="req">*</span></label>
+          <textarea name="problem_description" placeholder="Describe the problem…" required></textarea>
+        </div>
+        <div class="field"><label>Possible Causes <span class="hint">optional</span></label><textarea name="possible_causes"></textarea></div>
+        <div class="field"><label>Most Possible Cause <span class="hint">optional</span></label><textarea name="most_possible_cause"></textarea></div>
+        <div class="field"><label>Root Cause <span class="hint">optional</span></label><textarea name="root_cause"></textarea></div>
+        <div class="field"><label>Corrective Action <span class="hint">optional</span></label><textarea name="corrective_action"></textarea></div>
+
+        <hr class="divider">
+        <span class="section-label">Timeline</span>
+        <div class="row3">
+          <div class="field"><label>Created Date</label><input type="date" name="created_date"></div>
+          <div class="field"><label>Start Date</label><input type="date" name="start_date"></div>
+          <div class="field"><label>Target Date</label><input type="date" name="target_date"></div>
+        </div>
+        <div class="field"><label>Completed Date</label><input type="date" name="completed_date"></div>
+
+        <hr class="divider">
+        <span class="section-label">Status &amp; sign-off</span>
+        <div class="row2">
+          <div class="field">
+            <label>Status <span class="req">*</span></label>
+            <select name="status" required>
+              <option value="" disabled selected>Select…</option>
+              <option>Initiated</option>
+              <option>Ongoing</option>
+              <option>Completed</option>
+              <option>Rejected</option>
+            </select>
+          </div>
+          <div class="field"><label>Responsibility</label><input type="text" name="responsibility" placeholder="Assigned to"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>SOP Creation</label><input type="text" name="sop_creation" placeholder="Yes / No"></div>
+          <div class="field"><label>SOP No</label><input type="text" name="sop_no"></div>
+        </div>
+
+        <button type="submit" class="submit-btn" id="pcSubmitBtn">Submit Problem Card</button>
+        <div class="status-msg" id="pcStatus"></div>
+      </form>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ============ SETTINGS — edit here if project changes ============
+const SUPABASE_URL = "https://ulqrcrpxssivcbufsxyz.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVscXJjcnB4c3NpdmNidWZzeHl6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MDExOTEsImV4cCI6MjA5ODk3NzE5MX0.a7ZS4yJQPsdwKPlD-IUGM2Y-x6QRCxP9roE7zi-4Inw";
+// ====================================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const SBU_LIST = [
+  'Akij Agro Feed Limited',
+  'Akij Cement Company Ltd',
+  'Akij Ishpat Ltd',
+  'Akij Light Engineering Ltd',
+  'Akij Essential Ltd',
+  'Akij Polyfiber Industries Ltd'
+];
+const SBU_COLORS = ['#2f6f4f', '#b3781c', '#2f5f8f', '#8a3b7a', '#a33b2c', '#5b6b61'];
+
+// ---------- Navigation ----------
+const navButtons = document.querySelectorAll('nav button');
+const views = document.querySelectorAll('.view');
+navButtons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    navButtons.forEach(b => b.classList.remove('active'));
+    views.forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('view-' + btn.dataset.view).classList.add('active');
+    if (btn.dataset.view === 'dashboard') loadDashboard();
+  });
+});
+
+// ---------- Form submit helper ----------
+function wireForm(formId, tableName, statusId, btnId) {
+  const form = document.getElementById(formId);
+  const status = document.getElementById(statusId);
+  const btn = document.getElementById(btnId);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    btn.textContent = 'Submitting…';
+
+    const raw = Object.fromEntries(new FormData(form).entries());
+    // convert empty strings to null so Supabase stores them cleanly
+    const payload = {};
+    Object.entries(raw).forEach(([k, v]) => { payload[k] = v === '' ? null : v; });
+
+    const { error } = await sb.from(tableName).insert([payload]);
+
+    if (error) {
+      status.className = 'status-msg err';
+      status.textContent = '✗ Error: ' + error.message;
+    } else {
+      status.className = 'status-msg ok';
+      status.textContent = '✓ Card submitted successfully.';
+      form.reset();
+    }
+    btn.disabled = false;
+    btn.textContent = btn.dataset.label;
+    setTimeout(() => { status.textContent = ''; }, 5000);
+  });
+}
+document.getElementById('icSbuSelect').innerHTML =
+  '<option value="" disabled selected>Select…</option>' + SBU_LIST.map(s => `<option>${s}</option>`).join('');
+document.getElementById('pcSbuSelect').innerHTML =
+  '<option value="" disabled selected>Select…</option>' + SBU_LIST.map(s => `<option>${s}</option>`).join('');
+
+document.getElementById('icSubmitBtn').dataset.label = 'Submit Improvement Card';
+document.getElementById('pcSubmitBtn').dataset.label = 'Submit Problem Card';
+wireForm('icForm', 'improvement_cards', 'icStatus', 'icSubmitBtn');
+wireForm('pcForm', 'problem_cards', 'pcStatus', 'pcSubmitBtn');
+
+// ---------- Dashboard ----------
+let icRows = [];
+let pcRows = [];
+let icDonutChart, pcDonutChart, monthlyChartInst, sbuChartInst;
+
+function applyFiltersExceptSBU(rows, type, f) {
+  const f2 = { ...f, sbu: '' };
+  return applyFilters(rows, type, f2);
+}
+
+async function loadDashboard() {
+  const [icRes, pcRes] = await Promise.all([
+    sb.from('improvement_cards').select('*').order('created_date', { ascending: false }),
+    sb.from('problem_cards').select('*').order('created_date', { ascending: false })
+  ]);
+  icRows = icRes.data || [];
+  pcRows = pcRes.data || [];
+  populateFilters();
+  renderDashboard();
+}
+
+function populateFilters() {
+  const sbuSel = document.getElementById('sbuFilter');
+  if (sbuSel.options.length <= 1) {
+    sbuSel.innerHTML = '<option value="">All SBUs</option>' +
+      SBU_LIST.map(s => `<option value="${s}">${s}</option>`).join('');
+  }
+
+  const deptSel = document.getElementById('deptFilter');
+  const monthSel = document.getElementById('monthFilter');
+  const currentDept = deptSel.value;
+  const currentMonth = monthSel.value;
+
+  const depts = new Set();
+  [...icRows, ...pcRows].forEach(r => { if (r.department) depts.add(r.department.trim()); });
+  deptSel.innerHTML = '<option value="">All departments</option>' +
+    [...depts].sort().map(d => `<option value="${d}">${d}</option>`).join('');
+  deptSel.value = currentDept;
+
+  const months = new Set();
+  [...icRows, ...pcRows].forEach(r => { if (r.created_date) months.add(r.created_date.slice(0,7)); });
+  monthSel.innerHTML = '<option value="">All months</option>' +
+    [...months].sort().reverse().map(m => `<option value="${m}">${monthLabel(m)}</option>`).join('');
+  monthSel.value = currentMonth;
+}
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  const names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return names[parseInt(m,10)-1] + ' ' + y;
+}
+
+function getFilters() {
+  return {
+    sbu: document.getElementById('sbuFilter').value,
+    dept: document.getElementById('deptFilter').value,
+    type: document.getElementById('typeFilter').value,
+    month: document.getElementById('monthFilter').value,
+    search: document.getElementById('searchBox').value.trim().toLowerCase()
+  };
+}
+
+function applyFilters(rows, type, f) {
+  return rows.filter(r => {
+    if (f.sbu && (r.sbu || '').trim() !== f.sbu) return false;
+    if (f.dept && (r.department || '').trim() !== f.dept) return false;
+    if (f.type && f.type !== type) return false;
+    if (f.month && (!r.created_date || !r.created_date.startsWith(f.month))) return false;
+    if (f.search) {
+      const hay = [
+        r.card_no, r.department,
+        r.idea_provider_name, r.problem_provider_name,
+        r.details, r.problem_description
+      ].join(' ').toLowerCase();
+      if (!hay.includes(f.search)) return false;
+    }
+    return true;
+  });
+}
+
+function renderDashboard() {
+  const f = getFilters();
+  const filteredIC = applyFilters(icRows, 'ic', f);
+  const filteredPC = applyFilters(pcRows, 'pc', f);
+
+  renderKPIs(filteredIC, filteredPC);
+  renderDonuts(filteredIC, filteredPC);
+  renderMonthlyChart(filteredIC, filteredPC);
+  renderSBUChart(applyFiltersExceptSBU(icRows, 'ic', f), applyFiltersExceptSBU(pcRows, 'pc', f));
+  renderTable(filteredIC, filteredPC);
+}
+
+function statusCount(rows, status) {
+  return rows.filter(r => (r.status || '').toLowerCase() === status).length;
+}
+
+function renderKPIs(ic, pc) {
+  const total = ic.length + pc.length;
+  const completed = statusCount(ic, 'completed') + statusCount(pc, 'completed');
+  const open = ic.length + pc.length - completed - statusCount(ic,'rejected') - statusCount(pc,'rejected');
+  const rejected = statusCount(ic, 'rejected') + statusCount(pc, 'rejected');
+  const completionRate = total ? Math.round((completed/total)*100) : 0;
+
+  const kpis = [
+    { label: 'Total Cards', value: total, cls: '' },
+    { label: 'Improvement Cards', value: ic.length, cls: 'accent-blue' },
+    { label: 'Problem Cards', value: pc.length, cls: 'accent-blue' },
+    { label: 'Completed', value: completed, cls: 'accent-green' },
+    { label: 'Open / Ongoing', value: open, cls: 'accent-amber' },
+    { label: 'Rejected', value: rejected, cls: 'accent-red' },
+    { label: 'Completion Rate', value: completionRate + '%', cls: 'accent-green' },
+  ];
+
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
+    <div class="kpi-card ${k.cls}">
+      <div class="num">${k.value}</div>
+      <div class="lbl">${k.label}</div>
+    </div>
+  `).join('');
+}
+
+function statusBreakdown(rows) {
+  const statuses = ['Completed', 'Ongoing', 'Initiated', 'Rejected'];
+  return statuses.map(s => rows.filter(r => (r.status||'').toLowerCase() === s.toLowerCase()).length);
+}
+
+function renderDonuts(ic, pc) {
+  const labels = ['Completed', 'Ongoing', 'Initiated', 'Rejected'];
+  const colors = ['#2f6f4f', '#b3781c', '#7c8a80', '#a33b2c'];
+
+  if (icDonutChart) icDonutChart.destroy();
+  icDonutChart = new Chart(document.getElementById('icDonut'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: statusBreakdown(ic), backgroundColor: colors, borderWidth: 0 }] },
+    options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }, cutout: '65%' }
+  });
+
+  if (pcDonutChart) pcDonutChart.destroy();
+  pcDonutChart = new Chart(document.getElementById('pcDonut'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: statusBreakdown(pc), backgroundColor: colors, borderWidth: 0 }] },
+    options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }, cutout: '65%' }
+  });
+}
+
+function renderMonthlyChart(ic, pc) {
+  const monthsSet = new Set();
+  [...ic, ...pc].forEach(r => { if (r.created_date) monthsSet.add(r.created_date.slice(0,7)); });
+  const months = [...monthsSet].sort();
+
+  const icCounts = months.map(m => ic.filter(r => (r.created_date||'').startsWith(m)).length);
+  const pcCounts = months.map(m => pc.filter(r => (r.created_date||'').startsWith(m)).length);
+
+  if (monthlyChartInst) monthlyChartInst.destroy();
+  monthlyChartInst = new Chart(document.getElementById('monthlyChart'), {
+    type: 'bar',
+    data: {
+      labels: months.map(monthLabel),
+      datasets: [
+        { label: 'Improvement Cards', data: icCounts, backgroundColor: '#2f6f4f' },
+        { label: 'Problem Cards', data: pcCounts, backgroundColor: '#b3781c' }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+}
+
+function renderSBUChart(ic, pc) {
+  const icCounts = SBU_LIST.map(s => ic.filter(r => (r.sbu || '').trim() === s).length);
+  const pcCounts = SBU_LIST.map(s => pc.filter(r => (r.sbu || '').trim() === s).length);
+
+  if (sbuChartInst) sbuChartInst.destroy();
+  sbuChartInst = new Chart(document.getElementById('sbuChart'), {
+    type: 'bar',
+    data: {
+      labels: SBU_LIST.map(s => s.replace(' Limited','').replace(' Ltd','').replace(' Company','')),
+      datasets: [
+        { label: 'Improvement Cards', data: icCounts, backgroundColor: '#2f6f4f', borderRadius: 4 },
+        { label: 'Problem Cards', data: pcCounts, backgroundColor: '#b3781c', borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+}
+
+function badgeClass(status) {
+  return (status || '').toLowerCase();
+}
+
+function renderTable(ic, pc) {
+  const rows = [
+    ...ic.map(r => ({ type: 'IC', sbu: r.sbu, card_no: r.card_no, department: r.department, name: r.idea_provider_name, desc: r.details, created: r.created_date, status: r.status })),
+    ...pc.map(r => ({ type: 'PC', sbu: r.sbu, card_no: r.card_no, department: r.department, name: r.problem_provider_name, desc: r.problem_description, created: r.created_date, status: r.status }))
+  ].sort((a,b) => (b.created||'').localeCompare(a.created||''));
+
+  const tbody = document.getElementById('dataTableBody');
+  const emptyNote = document.getElementById('emptyNote');
+
+  if (rows.length === 0) {
+    tbody.innerHTML = '';
+    emptyNote.style.display = 'block';
+    return;
+  }
+  emptyNote.style.display = 'none';
+
+  tbody.innerHTML = rows.slice(0, 200).map(r => `
+    <tr>
+      <td><span class="badge type-${r.type.toLowerCase()}">${r.type}</span></td>
+      <td>${(r.sbu || '—').replace(' Limited','').replace(' Ltd','')}</td>
+      <td>${r.card_no || '—'}</td>
+      <td>${r.department || '—'}</td>
+      <td>${r.name || '—'}</td>
+      <td>${(r.desc || '—').slice(0, 90)}${(r.desc||'').length > 90 ? '…' : ''}</td>
+      <td>${r.created || '—'}</td>
+      <td><span class="badge ${badgeClass(r.status)}">${r.status || '—'}</span></td>
+    </tr>
+  `).join('');
+}
+
+// filter listeners
+['sbuFilter','deptFilter','typeFilter','monthFilter','searchBox'].forEach(id => {
+  document.getElementById(id).addEventListener('input', renderDashboard);
+});
+
+// realtime: auto-refresh when new data comes in from anywhere (form, Supabase editor, etc.)
+sb.channel('ic-changes').on('postgres_changes', { event: '*', schema: 'public', table: 'improvement_cards' }, loadDashboard).subscribe();
+sb.channel('pc-changes').on('postgres_changes', { event: '*', schema: 'public', table: 'problem_cards' }, loadDashboard).subscribe();
+
+// initial load
+loadDashboard();
+</script>
+</body>
+</html>
